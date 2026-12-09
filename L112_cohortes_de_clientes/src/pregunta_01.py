@@ -1,4 +1,12 @@
+import os
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.ticker import PercentFormatter
 
 
 def build_cohort_analysis() -> pd.DataFrame:
@@ -44,4 +52,58 @@ def build_cohort_analysis() -> pd.DataFrame:
         ...
     """
 
-    raise NotImplementedError
+    df = pd.read_csv("data/sales.csv.gz", parse_dates=["OrderDate"])
+    df["order_month"] = df["OrderDate"].dt.to_period("M")
+    df["cohort"] = df.groupby("CustomerID")["order_month"].transform("min")
+    df["period_index"] = (df["order_month"] - df["cohort"]).apply(lambda x: x.n)
+
+    retention = (
+        df.groupby(["cohort", "period_index"])["CustomerID"]
+        .nunique()
+        .reset_index(name="active_customers")
+    )
+    sizes = retention[retention["period_index"] == 0].set_index("cohort")[
+        "active_customers"
+    ]
+    retention["cohort_size"] = retention["cohort"].map(sizes)
+    retention["retention_rate"] = (
+        retention["active_customers"] / retention["cohort_size"]
+    )
+    retention["cohort_month"] = retention["cohort"].astype(str)
+    retention = retention.sort_values(["cohort_month", "period_index"])[
+        [
+            "cohort_month",
+            "period_index",
+            "active_customers",
+            "cohort_size",
+            "retention_rate",
+        ]
+    ].reset_index(drop=True)
+
+    os.makedirs("submission", exist_ok=True)
+    retention.to_csv("submission/cohort_retention.csv", index=False)
+
+    matrix = retention.pivot(
+        index="cohort_month", columns="period_index", values="retention_rate"
+    )
+    fig, ax = plt.subplots(figsize=(10, 6))
+    image = ax.imshow(matrix.values, cmap="Blues", vmin=0, vmax=1)
+    for i in range(matrix.shape[0]):
+        for j in range(matrix.shape[1]):
+            value = matrix.values[i, j]
+            if pd.notna(value):
+                color = "white" if value > 0.6 else "black"
+                ax.text(j, i, f"{value:.0%}", ha="center", va="center", color=color)
+    ax.set_xticks(range(matrix.shape[1]))
+    ax.set_xticklabels(matrix.columns)
+    ax.set_yticks(range(matrix.shape[0]))
+    ax.set_yticklabels(matrix.index)
+    ax.set_xlabel("period_index")
+    ax.set_ylabel("cohort_month")
+    ax.set_title("Retención por cohorte")
+    fig.colorbar(image, ax=ax, format=PercentFormatter(1.0))
+    fig.tight_layout()
+    fig.savefig("submission/cohort_retention_heatmap.png")
+    plt.close(fig)
+
+    return retention

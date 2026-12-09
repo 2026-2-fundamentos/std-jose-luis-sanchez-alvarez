@@ -1,3 +1,6 @@
+import gzip
+
+
 def pregunta_01():
     """
     Calcule la suma de los valores de la segunda columna (`value`) del
@@ -8,4 +11,7 @@ def pregunta_01():
         214
     """
 
-    raise NotImplementedError
+    with gzip.open("data/data.csv.gz", "rt") as file:
+        rows = [line.strip().split("\t") for line in file if line.strip()]
+
+    return sum(int(row[1]) for row in rows)

@@ -1,3 +1,6 @@
+import gzip
+
+
 def pregunta_04():
     """
     Cuente cuántos registros hay en cada mes, usando la fecha de la tercera
@@ -9,4 +12,12 @@ def pregunta_04():
         [("01", 3), ("02", 4), ("03", 2), ...]
     """
 
-    raise NotImplementedError
+    with gzip.open("data/data.csv.gz", "rt") as file:
+        rows = [line.strip().split("\t") for line in file if line.strip()]
+
+    counts = {}
+    for row in rows:
+        month = row[2].split("-")[1]
+        counts[month] = counts.get(month, 0) + 1
+
+    return sorted(counts.items())

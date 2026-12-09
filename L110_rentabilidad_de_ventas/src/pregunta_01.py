@@ -1,3 +1,5 @@
+import os
+
 import pandas as pd
 
 
@@ -50,4 +52,98 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    df = pd.read_csv(
+        "data/superstore_orders.csv.gz", sep=";", decimal=",", encoding="utf-8-sig"
+    )
+    df["loss"] = df["Profit"] < 0
+    df["lost"] = -df["Profit"].where(df["loss"], 0)
+
+    def metrics(data):
+        return pd.Series(
+            {
+                "lines": len(data),
+                "sales": data["Sales"].sum(),
+                "profit": data["Profit"].sum(),
+                "profit_margin": round(data["Profit"].sum() / data["Sales"].sum(), 4),
+                "loss_lines": int(data["loss"].sum()),
+                "loss_line_rate": round(data["loss"].mean(), 4),
+                "lost_profit": data["lost"].sum(),
+            }
+        )
+
+    summary = metrics(df).to_frame().T
+    summary.insert(1, "orders", df["Order ID"].nunique())
+    summary = summary[
+        [
+            "lines",
+            "orders",
+            "sales",
+            "profit",
+            "profit_margin",
+            "loss_lines",
+            "loss_line_rate",
+            "lost_profit",
+        ]
+    ]
+    summary[["lines", "orders", "loss_lines"]] = summary[
+        ["lines", "orders", "loss_lines"]
+    ].astype(int)
+
+    bands = ["0%", "1%-5%", "6%-10%", "más de 10%"]
+    df["discount_band"] = pd.cut(
+        df["Discount"], bins=[-1, 0, 0.05, 0.10, float("inf")], labels=bands
+    )
+    discounts = (
+        df.groupby("discount_band", observed=False)[["Sales", "Profit", "loss", "lost"]]
+        .apply(metrics)
+        .reindex(bands)
+        .reset_index()
+    )
+    discounts["lines"] = discounts["lines"].astype(int)
+    discounts = discounts[
+        [
+            "discount_band",
+            "lines",
+            "sales",
+            "profit",
+            "profit_margin",
+            "loss_line_rate",
+            "lost_profit",
+        ]
+    ]
+
+    segments = (
+        df.groupby(["Customer Segment", "Product Category"])[
+            ["Sales", "Profit", "loss", "lost"]
+        ]
+        .apply(metrics)
+        .reset_index()
+    )
+    segments["lines"] = segments["lines"].astype(int)
+    segments = (
+        segments[segments["lines"] >= 100]
+        .sort_values("lost_profit", ascending=False)
+        .head(5)
+    )
+    segments = segments[
+        [
+            "Customer Segment",
+            "Product Category",
+            "lines",
+            "sales",
+            "profit",
+            "profit_margin",
+            "lost_profit",
+        ]
+    ].reset_index(drop=True)
+
+    summary = summary.round(4)
+    discounts = discounts.round(4)
+    segments = segments.round(4)
+
+    os.makedirs("submission", exist_ok=True)
+    summary.to_csv("submission/profitability_summary.csv", index=False)
+    discounts.to_csv("submission/discount_summary.csv", index=False)
+    segments.to_csv("submission/priority_segments.csv", index=False)
+
+    return summary, discounts, segments

@@ -1,3 +1,10 @@
+import json
+import os
+import re
+
+import pandas as pd
+
+
 def main():
     """
     Antes de limpiar o analizar un conjunto de datos, un analista debe
@@ -48,4 +55,58 @@ def main():
         }
     """
 
-    raise NotImplementedError
+    required = [
+        "supplier_id",
+        "supplier",
+        "country",
+        "city",
+        "purchase_date",
+        "amount",
+        "discount",
+        "weight",
+        "units",
+        "unit_price",
+        "contact_email",
+    ]
+
+    df = pd.read_csv(
+        "data/ventas.csv.gz",
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig",
+    )
+    df.columns = [
+        re.sub(r"\s+", "_", col.replace("\ufeff", "").strip().lower())
+        for col in df.columns
+    ]
+
+    missing = df.apply(lambda col: col.str.strip().isin(["", "N/A"]))
+
+    emails = df["contact_email"].str.strip()
+    valid_email = emails.str.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+    units = pd.to_numeric(df["units"].str.strip(), errors="coerce").dropna()
+    invalid_units = ~((units > 0) & (units == units.round()))
+
+    report = {
+        "row_count": int(len(df)),
+        "column_count": int(df.shape[1]),
+        "missing_required_columns": sorted(set(required) - set(df.columns)),
+        "unexpected_columns": sorted(set(df.columns) - set(required)),
+        "duplicate_row_count": int(df.duplicated().sum()),
+        "duplicate_supplier_id_row_count": int(
+            df["supplier_id"].duplicated(keep=False).sum()
+        ),
+        "missing_value_count_by_column": {
+            col: int(missing[col].sum()) for col in df.columns
+        },
+        "invalid_email_count": int((~valid_email).sum()),
+        "invalid_unit_count": int(invalid_units.sum()),
+        "country_values": sorted(df["country"].unique().tolist()),
+    }
+
+    os.makedirs("submission", exist_ok=True)
+    with open("submission/data_quality_report.json", "w", encoding="utf-8") as file:
+        json.dump(report, file, indent=2, ensure_ascii=False)
+
+    return report

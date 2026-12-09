@@ -1,3 +1,8 @@
+import os
+
+import pandas as pd
+
+
 def pregunta_01():
     """
     El archivo `data/solicitudes_de_credito.csv.gz` contiene las solicitudes de
@@ -34,4 +39,37 @@ def pregunta_01():
         ...
     """
 
-    raise NotImplementedError
+    df = pd.read_csv("data/solicitudes_de_credito.csv.gz", sep=";", index_col=0)
+
+    for col in ["sexo", "tipo_de_emprendimiento", "idea_negocio", "barrio", "línea_credito"]:
+        df[col] = (
+            df[col]
+            .str.lower()
+            .str.replace(r"[-_]", " ", regex=True)
+            .str.replace(r"\s+", " ", regex=True)
+            .str.strip()
+        )
+
+    df["estrato"] = df["estrato"].astype(int)
+    df["comuna_ciudadano"] = df["comuna_ciudadano"].astype("Int64")
+
+    df["monto_del_credito"] = (
+        df["monto_del_credito"]
+        .astype(str)
+        .str.replace(r"[$,\s]", "", regex=True)
+        .str.replace(r"\.00$", "", regex=True)
+        .astype(float)
+        .astype(int)
+    )
+
+    dates = df["fecha_de_beneficio"].astype(str)
+    df["fecha_de_beneficio"] = pd.to_datetime(
+        dates, format="%d/%m/%Y", errors="coerce"
+    ).fillna(pd.to_datetime(dates, format="%Y/%m/%d", errors="coerce"))
+    df["fecha_de_beneficio"] = df["fecha_de_beneficio"].dt.strftime("%Y-%m-%d")
+
+    df = df.dropna(subset=[c for c in df.columns if c != "comuna_ciudadano"])
+    df = df.drop_duplicates()
+
+    os.makedirs("submission", exist_ok=True)
+    df.to_csv("submission/solicitudes_de_credito.csv", sep=";", index=False)

@@ -1,3 +1,8 @@
+import os
+
+import pandas as pd
+
+
 def pregunta_01():
     """
     Las frases de este laboratorio no están en una tabla, sino en miles de
@@ -26,4 +31,20 @@ def pregunta_01():
         ...
     """
 
-    raise NotImplementedError
+    os.makedirs("submission", exist_ok=True)
+
+    for split in ["train", "test"]:
+        rows = []
+        split_dir = os.path.join("data", split)
+        for target in sorted(os.listdir(split_dir)):
+            target_dir = os.path.join(split_dir, target)
+            if not os.path.isdir(target_dir):
+                continue
+            for name in sorted(os.listdir(target_dir)):
+                if not name.endswith(".txt"):
+                    continue
+                with open(os.path.join(target_dir, name), encoding="utf-8") as file:
+                    rows.append({"phrase": file.read().strip(), "target": target})
+
+        df = pd.DataFrame(rows, columns=["phrase", "target"])
+        df.to_csv(f"submission/{split}_dataset.csv", index=False)

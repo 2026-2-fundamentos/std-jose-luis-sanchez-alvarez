@@ -1,3 +1,6 @@
+import os
+
+import numpy as np
 import pandas as pd
 
 
@@ -61,4 +64,85 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    frames = []
+    for channel in ["letter", "web"]:
+        data = pd.read_csv(
+            f"data/historical_requests_{channel}.csv.gz",
+            parse_dates=["in_date", "out_date"],
+        )
+        data = data.drop_duplicates()
+        data["channel"] = channel
+        frames.append(data)
+    df = pd.concat(frames, ignore_index=True)
+
+    df["answered"] = df["out_date"].notna()
+    df["calendar_days"] = (df["out_date"] - df["in_date"]).dt.days
+
+    answered = df[df["answered"]]
+    begin = (answered["in_date"] + pd.Timedelta(days=1)).values.astype("datetime64[D]")
+    end = (answered["out_date"] + pd.Timedelta(days=1)).values.astype("datetime64[D]")
+    df.loc[df["answered"], "business_days"] = np.busday_count(begin, end)
+
+    df["on_time"] = df["answered"] & (df["business_days"] <= 15)
+    df["year"] = df["in_date"].dt.year
+
+    channels = (
+        df.groupby("channel")
+        .agg(
+            requests=("channel", "size"),
+            answered=("answered", "sum"),
+            median_business_days=("business_days", "median"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .reset_index()
+    )
+    channels["pending"] = channels["requests"] - channels["answered"]
+    channels = channels[
+        [
+            "channel",
+            "requests",
+            "answered",
+            "pending",
+            "median_business_days",
+            "on_time_rate",
+        ]
+    ].round(4)
+
+    yearly = (
+        df.groupby(["year", "channel"])
+        .agg(
+            requests=("channel", "size"),
+            answered=("answered", "sum"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .reset_index()
+    )
+    yearly["pending"] = yearly["requests"] - yearly["answered"]
+    yearly = yearly[["year", "channel", "requests", "pending", "on_time_rate"]].round(4)
+
+    day_order = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ]
+    days = (
+        df.groupby("day_name")
+        .agg(
+            requests=("day_name", "size"),
+            median_calendar_days=("calendar_days", "median"),
+            median_business_days=("business_days", "median"),
+        )
+        .reindex(day_order)
+        .reset_index()
+    )
+
+    os.makedirs("submission", exist_ok=True)
+    channels.to_csv("submission/channel_summary.csv", index=False)
+    yearly.to_csv("submission/yearly_summary.csv", index=False)
+    days.to_csv("submission/entry_day_summary.csv", index=False)
+
+    return channels, yearly, days

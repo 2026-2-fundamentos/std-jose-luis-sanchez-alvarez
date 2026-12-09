@@ -1,3 +1,6 @@
+import gzip
+
+
 def pregunta_11():
     """
     La cuarta columna (`codes`) contiene letras minúsculas separadas por
@@ -10,4 +13,12 @@ def pregunta_11():
         {"a": 122, "b": 49, "c": 91, ...}
     """
 
-    raise NotImplementedError
+    with gzip.open("data/data.csv.gz", "rt") as file:
+        rows = [line.strip().split("\t") for line in file if line.strip()]
+
+    totals = {}
+    for row in rows:
+        for code in row[3].split(","):
+            totals[code] = totals.get(code, 0) + int(row[1])
+
+    return dict(sorted(totals.items()))
